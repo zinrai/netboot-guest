@@ -56,6 +56,10 @@ def qemu_command(args, tap, boot):
         "qemu-system-x86_64",
         "-accel",
         accel(),
+        # max exposes all host/emulatable CPU features ,
+        # so the guest is a realistic bare-metal CPU and modern OSes that require it
+        "-cpu",
+        "max",
         "-m",
         str(args.memory),
         "-smp",
