@@ -1,0 +1,85 @@
+# netboot-guest
+
+A disposable QEMU guest that PXE-boots on a bridge, then boots from disk on
+another bridge, and is destroyed. Use it in place of a real bare-metal machine
+to exercise a PXE/netboot setup.
+
+It is the PXE client, not a server: point it at a bridge that offers DHCP and
+network boot, and it boots from there.
+
+## Why a VM
+
+A netboot install needs a real machine: firmware, PXE, a disk to partition. 
+A container cannot do that, so the machine is a QEMU
+guest that `netboot-guest` drives through its lifecycle.
+
+## Requirements
+
+```bash
+$ sudo apt install qemu-system-x86 qemu-utils ipxe-qemu
+```
+
+- Run as root: creating tap devices needs it. `/dev/kvm` is used for hardware
+  acceleration when present, and is not required (the guest falls back to
+  software emulation, which is slower).
+- `ipxe-qemu` replaces QEMU's stock option ROMs with iPXE builds that can chain
+  over HTTP. The guest's `e1000` NIC uses `pxe-e1000.rom`.
+- A host bridge to attach to, for example one created with
+  [netshed](https://github.com/zinrai/netshed).
+
+## Usage
+
+Three subcommands. Run `netboot-guest.py <subcommand> --help` for the flags.
+
+PXE-boot on a bridge and wait for the install to finish:
+
+```bash
+$ sudo ./netboot-guest.py install --mac 52:54:00:12:34:56 --disk ./guest.qcow2 --bridge prov0
+```
+
+Boot the installed disk on a bridge:
+
+```bash
+$ sudo ./netboot-guest.py up --mac 52:54:00:12:34:56 --disk ./guest.qcow2 --bridge svc0
+```
+
+Tear down (remove the tap and delete the disk):
+
+```bash
+$ sudo ./netboot-guest.py delete --mac 52:54:00:12:34:56 --disk ./guest.qcow2
+```
+
+`--mac`, `--disk`, and `--bridge` are required: they are the guest's identity,
+the disk it creates or destroys, and the network it attaches to. A wrong silent
+default for any of them causes action at a distance (a MAC collision, the wrong
+file wiped, the wrong network), so they are never defaulted. Everything else
+(memory, cpus, disk size) has a default.
+
+## Behavior
+
+Details the `--help` output cannot convey:
+
+**install** creates the disk if it does not exist, PXE-boots the guest, and
+waits for it to power off. A finished install powers the machine off, so
+`install` returns 0 once that happens. It runs in the foreground. Interrupt it
+(Ctrl-C) if the install hangs.
+
+**up** boots the installed disk. The installed system does not power itself off,
+so `up` runs in the foreground until the guest powers off or you interrupt it.
+Its purpose is to show the guest coming up on a different network.
+
+**Serial output** goes to stdout: the guest console, and the firmware, iPXE, and
+bootloader before it. Redirect stdout to capture a log, for example
+`... install --disk ./guest.qcow2 --bridge prov0 > install.log`.
+
+## Non-goals
+
+- Not a netboot, DHCP, or TFTP server. It consumes netboot but does not serve
+  it.
+- No libvirt. It runs `qemu-system-x86_64` and manages one tap directly.
+- One NIC, one disk, BIOS boot. It is a netboot test subject, not a general VM
+  manager.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).
