@@ -62,7 +62,9 @@ Details the `--help` output cannot convey:
 **install** creates the disk if it does not exist, PXE-boots the guest, and
 waits for it to power off. A finished install powers the machine off, so
 `install` returns 0 once that happens. It runs in the foreground. Interrupt it
-(Ctrl-C) if the install hangs.
+(Ctrl-C) if the install hangs. A reinstall reuses the disk, as on a physical
+machine; the guest's discards reach the qcow2, so the file shrinks back to
+what the new install writes instead of growing with every install.
 
 **up** boots the installed disk. The installed system does not power itself off,
 so `up` runs in the foreground until the guest powers off or you interrupt it.

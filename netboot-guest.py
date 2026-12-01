@@ -65,7 +65,10 @@ def qemu_command(args, tap, boot):
         "-smp",
         str(args.cpus),
         "-drive",
-        "file=%s,if=none,id=disk0,format=qcow2" % args.disk,
+        # discard=unmap, not the default ignore: a reinstall reuses the disk,
+        # and the installer's mkfs discards the old install's blocks. Ignored,
+        # those blocks stay allocated and the qcow2 grows to its full size.
+        "file=%s,if=none,id=disk0,format=qcow2,discard=unmap" % args.disk,
         "-device",
         "virtio-blk-pci,drive=disk0" + disk_bootindex,
         "-netdev",
