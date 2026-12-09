@@ -4,6 +4,11 @@ import os
 import subprocess
 import sys
 
+# OVMF as Debian's ovmf package installs it. The 4M build without the .ms or
+# .secboot suffix: Secure Boot off, so an unsigned boot loader runs.
+FIRMWARE_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+FIRMWARE_VARS_TEMPLATE = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+
 
 def require_root():
     if os.geteuid() != 0:
@@ -41,16 +46,15 @@ def tap_down(tap):
 
 
 def qemu_command(args, tap, boot):
-    # boot is "net" or "disk". Bootindex picks the first boot device. The NIC is
-    # hardcoded to e1000: virtio-net on the default i440fx machine is a
-    # transitional device whose iPXE option ROM does not bind, so PXE never
-    # runs, and the NIC model is irrelevant to a netboot guest otherwise.
+    # boot is "net" or "disk". Bootindex orders the boot devices. A network
+    # boot keeps the disk as the second one, not the NIC alone: the firmware
+    # drops a device without a bootindex from its boot order, and a network
+    # boot that finds nothing to install would have no disk to fall back to.
     nic_bootindex = ""
-    disk_bootindex = ""
+    disk_bootindex = ",bootindex=0"
     if boot == "net":
         nic_bootindex = ",bootindex=0"
-    else:
-        disk_bootindex = ",bootindex=0"
+        disk_bootindex = ",bootindex=1"
 
     command = [
         "qemu-system-x86_64",
@@ -60,6 +64,22 @@ def qemu_command(args, tap, boot):
         # so the guest is a realistic bare-metal CPU and modern OSes that require it
         "-cpu",
         "max",
+        "-machine",
+        "q35",
+        "-drive",
+        "if=pflash,format=raw,unit=0,readonly=on,file=%s" % FIRMWARE_CODE,
+        "-drive",
+        # snapshot=on, not a copy kept per guest: the firmware needs its
+        # variables writable, and nothing in them has to outlive the run. An
+        # installed disk boots without the boot entry its installer wrote.
+        "if=pflash,format=raw,unit=1,snapshot=on,file=%s" % FIRMWARE_VARS_TEMPLATE,
+        # The firmware's PXE is off, as in a server's setup where HTTP Boot
+        # is the network boot: left on, PXE runs first and the firmware
+        # waits for it to time out before it tries HTTP Boot.
+        "-fw_cfg",
+        "name=opt/org.tianocore/IPv4PXESupport,string=n",
+        "-fw_cfg",
+        "name=opt/org.tianocore/IPv6PXESupport,string=n",
         "-m",
         str(args.memory),
         "-smp",
@@ -74,7 +94,11 @@ def qemu_command(args, tap, boot):
         "-netdev",
         "tap,id=n0,ifname=%s,script=no,downscript=no" % tap,
         "-device",
-        "e1000,netdev=n0,mac=%s%s" % (args.mac, nic_bootindex),
+        # romfile= empty, not QEMU's option ROM: that ROM is iPXE, and with
+        # it the guest would network-boot through iPXE from the start, which
+        # a server's NIC does not. Without it the firmware's own HTTP Boot
+        # runs, as on a server.
+        "virtio-net-pci,netdev=n0,mac=%s,romfile=%s" % (args.mac, nic_bootindex),
     ]
 
     # -nographic sends the guest serial console, and the firmware, iPXE, and
